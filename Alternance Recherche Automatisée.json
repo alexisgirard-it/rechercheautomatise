@@ -1,0 +1,785 @@
+{
+  "name": "Recherche Alternance Automatisée - Template",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Smart Pre-Filter - Filtre binaire pour offres\nconst items = $input.all();\n\n// === 🛠️ PARAMÈTRES À MODIFIER PAR L'UTILISATEUR ===\n\n// 1. Zones géographiques (codes postaux + noms de villes)\nconst locationKeywords = [\n  '75', '77', '78', '91', '92', '93', '94', '95',\n  'paris', 'ile-de-france', 'idf', 'lyon', 'bordeaux'\n];\n\n// 2. Mots clés type de contrat\nconst contractKeywords = ['alternance', 'apprentissage', 'apprenti', 'contrat pro', 'professionnalisation'];\n\n// 3. Technologies et domaines recherchés\nconst techKeywords = [\n  'devops', 'cloud', 'developpeur', 'python', 'java', 'marketing', 'design', 'finance' // Remplacer par vos compétences\n];\n\n// 4. Niveaux à exclure (strict)\nconst excludeLevels = ['bts', 'bac+2', 'post-doc', 'doctorat', 'these'];\n\n// =================================================\n\nconst results = [];\nconst seenUrls = new Set();\nconst seenJobs = new Set();\n\nfor (const item of items) {\n  const data = item.json || {};\n  \n  const title = String(data.title || data.jobTitle || data.name || 'Sans titre');\n  const company = String(data.company || data.organization || data.employer || data.companyName || 'Inconnu');\n  const location = String(data.location || data.place || data.city || data.area || data.address || 'Non specifiee');\n  \n  let description = '';\n  const descSources = [\n    data.description, data.content, data.summary, data.text, \n    data.body, data.desc, data.snippet, data.jobDescription\n  ];\n  \n  for (const src of descSources) {\n    if (src && String(src).length > 20) {\n      description = String(src);\n      break;\n    }\n  }\n  \n  if (!description) description = title;\n  \n  const url = String(data.url || data.link || data.jobUrl || data.href || data.applyUrl || '');\n  const source = String(data.source || 'Scraper');\n  \n  if (!url || url === 'undefined') continue;\n  \n  const urlKey = url.split('?')[0].toLowerCase();\n  if (seenUrls.has(urlKey)) continue;\n  \n  const jobKey = (title + '|' + company).toLowerCase().trim();\n  if (seenJobs.has(jobKey)) continue;\n  \n  seenUrls.add(urlKey);\n  seenJobs.add(jobKey);\n  \n  const fullText = (title + ' ' + description + ' ' + location).toLowerCase();\n  \n  const isLocation = locationKeywords.some(k => fullText.includes(k.toLowerCase()));\n  const isContract = contractKeywords.some(k => fullText.includes(k.toLowerCase()));\n  const hasBadLevel = excludeLevels.some(k => fullText.includes(k.toLowerCase()));\n  const isTech = techKeywords.some(k => fullText.includes(k.toLowerCase()));\n  \n  let rejectReason = null;\n  if (!isLocation) rejectReason = 'Hors zone géographique';\n  else if (!isContract) rejectReason = 'Pas le bon contrat';\n  else if (hasBadLevel) rejectReason = 'Niveau invalide';\n  else if (!isTech) rejectReason = 'Pas domaine cible';\n  \n  if (!rejectReason) {\n    results.push({\n      json: {\n        title: title,\n        company: company,\n        location: location,\n        description: description.substring(0, 5000),\n        url: url,\n        source: source,\n        passedPrefilter: true,\n        detectionDate: new Date().toISOString()\n      }\n    });\n  }\n}\nreturn results.length > 0 ? results : [{ json: { noResults: true, message: 'Aucune offre ne passe les filtres' } }];"
+      },
+      "id": "cce9f190-2991-49ff-ba80-97c5334fd343",
+      "name": "Smart Pre-Filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "condition-score",
+              "leftValue": "={{ $json.aiScore }}",
+              "rightValue": "={{ 70 }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "01ac079c-3b3a-47cb-b983-cafb6bb7d467",
+      "name": "IF Score > 70",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1744,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "VOTRE_CHAT_ID_TELEGRAM",
+        "text": "=🎯 *NOUVELLE OFFRE*\n\n**Score :** {{ $json.aiScore }}/100 ⭐\n\n📌 **{{ $json.title }}**\n\n🏢 **Entreprise :** {{ $json.company || 'Non spécifiée' }}\n📍 **Localisation :** {{ $json.location || 'Non spécifiée' }}\n\n💡 **Pourquoi cette offre :**\n{{ $json.aiReason }}\n\n🔗 [Voir l'offre]({{ $json.url }})\n\n📊 **Statut :** {{ $json.statut }}\n{{ $json.lmRequise ? '✅ *Lettre de motivation conseillée*' : '' }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "a7137dce-ec6b-4615-b7ba-8df7b30a7384",
+      "name": "Telegram Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        1968,
+        544
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "VOTRE_DATABASE_ID_NOTION",
+          "mode": "list",
+          "cachedResultName": "Offres Emploi",
+          "cachedResultUrl": ""
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Entreprise|title",
+              "title": "={{ $json.title }}"
+            },
+            {
+              "key": "Score IA|number",
+              "numberValue": "={{ $json.aiScore }}"
+            },
+            {
+              "key": "Analyse IA|rich_text",
+              "textContent": "={{ $json.aiReason }}"
+            },
+            {
+              "key": "Source|multi_select",
+              "multiSelectValue": "={{ [$json.source ] }}"
+            },
+            {
+              "key": "Date détection|date",
+              "date": "={{ $json.detectionDate }}"
+            },
+            {
+              "key": "Statut|multi_select",
+              "multiSelectValue": "={{ [$json.statut] }}"
+            },
+            {
+              "key": "LM requise|checkbox",
+              "checkboxValue": "={{ $json.lmRequise }}"
+            },
+            {
+              "key": "Poste|rich_text",
+              "textContent": "={{ $json.description }}"
+            },
+            {
+              "key": "Lien offre|url",
+              "urlValue": "={{ $json.url }}"
+            },
+            {
+              "key": "Stack tech|rich_text",
+              "textContent": "={{ $json.aiReason }}"
+            },
+            {
+              "key": "Type entreprise|rich_text",
+              "textContent": "={{ $json.companyType }}"
+            }
+          ]
+        }
+      },
+      "id": "ddf823b2-161a-46e8-a5f2-7b997d6c49a0",
+      "name": "Notion Create Page",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        736
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Run actor and get dataset",
+        "actorId": {
+          "__rl": true,
+          "value": "hKByXkMQaC5Qt9UMN",
+          "mode": "list"
+        },
+        "customBody": "={\n  \"urls\": [\n    \"https://www.linkedin.com/jobs/search?keywords=alternance%20[VOTRE_MOT_CLE]&location=[VOTRE_VILLE]\"\n  ],\n  \"maxItems\": 50\n}"
+      },
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        832
+      ],
+      "id": "30aea3be-ee0e-477e-b203-532ad9baeb82",
+      "name": "Run an Actor and get dataset",
+      "credentials": {
+        "apifyApi": {
+          "id": "",
+          "name": "Apify account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 8
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        176,
+        448
+      ],
+      "id": "5ec73a45-f281-45da-ac06-0bc42e6ef95f",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  const data = item.json;\n  const title = (data.title || '').toLowerCase();\n  const desc = (data.description || '').toLowerCase();\n  const company = (data.company || '').toLowerCase();\n  const fullText = title + ' ' + desc + ' ' + company;\n  \n  let score = 50;\n  let reasons = [];\n  \n  // === 🎯 SYSTÈME DE SCORING À PERSONNALISER ===\n  \n  // Bonus Type de Contrat\n  if (fullText.includes('alternance') || fullText.includes('apprentissage')) {\n    score += 15;\n    reasons.push('Alternance');\n  }\n  \n  // Bonus Niveau d'études\n  if (fullText.includes('[VOTRE_NIVEAU_EX: bac+3]') || fullText.includes('[VOTRE_FORMATION_EX: master]')) {\n    score += 15;\n    reasons.push('Niveau Correspondant');\n  }\n  \n  // Bonus Localisation\n  const targetCities = ['paris', 'lyon', 'bordeaux']; // Modifier ici\n  if (targetCities.some(c => (data.location || '').toLowerCase().includes(c))) {\n    score += 10;\n    reasons.push('Localisation OK');\n  }\n  \n  // Bonus Compétences Techniques\n  if (fullText.includes('java')) { score += 8; reasons.push('Java'); }\n  else if (fullText.includes('python')) { score += 8; reasons.push('Python'); }\n  else if (fullText.includes('react')) { score += 8; reasons.push('React'); }\n  else if (fullText.includes('aws') || fullText.includes('docker')) { score += 7; reasons.push('Cloud/DevOps'); }\n  \n  // Malus (Ce que vous ne voulez pas)\n  if (fullText.includes('bts') || fullText.includes('bac+2')) {\n    score -= 20;\n    reasons.push('Niveau trop bas');\n  }\n  \n  // =============================================\n  \n  let companyType = 'Entreprise';\n  const esnKeywords = ['esn', 'ssii', 'conseil', 'consulting'];\n  const startupKeywords = ['startup', 'scale-up', 'tech', 'innovation'];\n  const bigCorpKeywords = ['banque', 'assurance', 'groupe'];\n  \n  if (esnKeywords.some(k => fullText.includes(k))) companyType = 'ESN';\n  else if (startupKeywords.some(k => fullText.includes(k))) companyType = 'Startup/Scale-up';\n  else if (bigCorpKeywords.some(k => fullText.includes(k))) companyType = 'Grand Groupe';\n  \n  const companySlug = data.company.toLowerCase().replace(/[^a-z0-9\\s]/g, '').replace(/\\s+/g, '-').substring(0, 50);\n  \n  score = Math.min(100, Math.max(0, score));\n  \n  results.push({\n    json: {\n      title: data.title,\n      company: data.company,\n      location: data.location,\n      description: data.description,\n      url: data.url,\n      source: data.source,\n      aiScore: score,\n      aiReason: reasons.join(', ') || 'Offre standard',\n      companyType: companyType,\n      linkedInCompanyUrl: `https://www.linkedin.com/company/${companySlug}`,\n      shouldNotify: score >= 50,\n      statut: score >= 85 ? '🔥 PREMIUM' : (score >= 70 ? 'À postuler' : (score >= 40 ? 'À vérifier' : 'Rejetée')),\n      lmRequise: score >= 70,\n      detectionDate: data.detectionDate\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1296,
+        544
+      ],
+      "id": "aa7f5b5c-ba8b-4c7c-842d-2ebc0e0a18d6",
+      "name": "Score Offres"
+    },
+    {
+      "parameters": {
+        "url": "https://api.apprentissage.beta.gouv.fr/v1/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "romes",
+              "value": "M1805,M1806"
+            },
+            {
+              "name": "lieux",
+              "value": "75,69,33"
+            },
+            {
+              "name": "diplome",
+              "value": "6"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -272,
+        -128
+      ],
+      "id": "0f62e3c4-59a2-4ac2-b8b5-7c6563329cd8",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  const jobs = item.json.results || [];\n  for (const job of jobs) {\n    results.push({\n      json: {\n        title: job.intitule || 'Sans titre',\n        company: job.entreprise?.nom || 'Entreprise non précisée',\n        location: job.lieu?.libelle || 'Localisation inconnue',\n        description: job.description || job.appellationlibelle || '',\n        url: job.url || job.id,\n        source: 'La Bonne Alternance',\n        detectionDate: new Date().toISOString()\n      }\n    });\n  }\n}\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -48,
+        -128
+      ],
+      "id": "e9fbf344-3ba9-49e2-a6de-e66e7414d30d",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "Run actor and get dataset",
+        "actorId": {
+          "__rl": true,
+          "value": "TrtlecxAsNRbKl1na",
+          "mode": "list"
+        },
+        "customBody": "{\n    \"country\": \"fr\",\n    \"limit\": 100,\n    \"location\": \"[VOTRE_REGION]\",\n    \"title\": \"[VOTRE_RECHERCHE_1]\"\n}"
+      },
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        640
+      ],
+      "id": "c5266b91-dac3-4052-b25c-dbfb2fbd8d68",
+      "name": "Run an Actor and get dataset1",
+      "credentials": {
+        "apifyApi": {
+          "id": "",
+          "name": "Apify account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Run actor and get dataset",
+        "actorId": {
+          "__rl": true,
+          "value": "CcsmRDbHoGUAm4jX4",
+          "mode": "list"
+        },
+        "customBody": "{\n    \"collectDetails\": true,\n    \"keyword\": \"[VOTRE_POSTE]\",\n    \"location\": \"[VOTRE_REGION]\",\n    \"max_pages\": 5,\n    \"results_wanted\": 20,\n    \"startUrl\": \"https://www.hellowork.com/...\"\n}"
+      },
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        448
+      ],
+      "id": "137612b4-968c-4818-b043-207e3fc9ed83",
+      "name": "Run an Actor and get dataset2",
+      "credentials": {
+        "apifyApi": {
+          "id": "",
+          "name": "Apify account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "Run actor and get dataset",
+        "actorId": {
+          "__rl": true,
+          "value": "TrtlecxAsNRbKl1na",
+          "mode": "list"
+        },
+        "customBody": "{\n    \"country\": \"fr\",\n    \"limit\": 100,\n    \"location\": \"[VOTRE_REGION]\",\n    \"title\": \"[VOTRE_RECHERCHE_2]\"\n}"
+      },
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        64
+      ],
+      "id": "9b0ea744-3e62-41dd-a1bf-3a775a95f8ab",
+      "name": "Run an Actor and get dataset3",
+      "credentials": {
+        "apifyApi": {
+          "id": "",
+          "name": "Apify account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const existingPages = $input.all()[0]?.json?.results || [];\nconst newOffers = $items(\"Smart Pre-Filter\").filter(item => \n  item.json && !item.json.noResults && !item.json.noNewOffers\n);\n\nconst existingUrls = new Set(\n  existingPages.map(page => {\n    const url = page.properties?.['Lien offre']?.url || '';\n    return url.split('?')[0].toLowerCase().trim();\n  }).filter(url => url.length > 0)\n);\n\nconst trulyNew = newOffers.filter(offer => {\n  const url = (offer.json?.url || '').split('?')[0].toLowerCase().trim();\n  return !existingUrls.has(url);\n});\n\nif (trulyNew.length === 0) {\n  return [{ json: { noNewOffers: true, message: 'Déjà toutes enregistrées' } }];\n}\nreturn trulyNew;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        848,
+        544
+      ],
+      "id": "1649a2b6-3250-4f63-8ed9-65c8c479efb2",
+      "name": "Filter Doublons"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "getAll",
+        "databaseId": {
+          "__rl": true,
+          "value": "VOTRE_DATABASE_ID_NOTION",
+          "mode": "list"
+        },
+        "returnAll": true,
+        "simple": false
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        624,
+        544
+      ],
+      "id": "a8f69e49-ebcb-44e2-a3f8-289bb0a92186",
+      "name": "Get Existing URLs",
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "6e417cdf-4125-482e-be35-f5d0770e7cb0",
+              "leftValue": "={{ $json.noNewOffers }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notExists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1072,
+        544
+      ],
+      "id": "89514e1b-7ec5-4514-b8c6-84e15300fcc4",
+      "name": "IF Has New Offers"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "7d63fb07-26c4-4705-83cb-8e1bb4109fe4",
+              "leftValue": "={{ $json.aiScore }}",
+              "rightValue": "={{ 85 }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1520,
+        544
+      ],
+      "id": "24038eff-ecfd-4a47-b54c-30005ac75e6b",
+      "name": "IF Premium Alert"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "VOTRE_DATABASE_ID_NOTION",
+          "mode": "list"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Entreprise|title",
+              "title": "={{ $json.title }}"
+            },
+            {
+              "key": "Brouillon LinkedIn|rich_text",
+              "textContent": "={{ $items('Generate LinkedIn Message')[0].json.choices[0].message.content }}"
+            },
+            {
+              "key": "Brouillon LM|rich_text",
+              "textContent": "={{ $json.choices[0].message.content }}"
+            }
+          ]
+        }
+      },
+      "id": "5bf91fe9-eba2-411e-be39-240a989169c4",
+      "name": "Notion Create Page1",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [
+        2192,
+        256
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "VOTRE_CHAT_ID_TELEGRAM",
+        "text": "=🚨🚨🚨 OFFRE PREMIUM - AGIR RAPIDEMENT 🚨🚨🚨\n\nScore: {{ $json.aiScore }}/100\nType: {{ $json.companyType }}\n\n💼 {{ $json.title }}\n🏢 {{ $json.company }}\n📍 {{ $json.location}}\n\n⚡ ACTIONS IMMÉDIATES:\n1. Ouvrir l'offre MAINTENANT\n2. Chercher le CTO/Manager sur LinkedIn\n3. Contacter directement\n\n🔗 {{ $json.url }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "a1c40875-e41c-4a83-99fd-a6bb1a76232b",
+      "name": "Telegram Notification1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        2192,
+        448
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"moonshotai/kimi-k2.5\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un expert en rédaction de lettres de motivation...\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"LETTRE DE MOTIVATION DE RÉFÉRENCE:\\n[COLLER LE MODELE DE LETTRE ICI]\\n\\nOFFRE:\\nTitre: {{ $json.title }}\\nEntreprise: {{ $json.company }}\\nStack: {{ $json.aiReason }}\\n\\nGénère la lettre:\"\n    }\n  ]\n}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1968,
+        240
+      ],
+      "id": "a59818f0-238c-4f78-966a-e1e0311ad9be",
+      "name": "HTTP Request2",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"moonshotai/kimi-k2.5\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un expert en communication tech. Génère un message LinkedIn percutant pour un recruteur...\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"CONTEXTE CANDIDAT:\\n- Étudiant: [VOTRE_NIVEAU]\\n- Objectif: [VOTRE_OBJECTIF]\\n- Stack: [VOS_COMPETENCES]\\n- Dispo: [VOTRE_DATE]\\n\\nOFFRE:\\nTitre: {{ $json.title }}\\nEntreprise: {{ $json.company }}\\n\\nGénère le message LinkedIn:\"\n    }\n  ]\n}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1744,
+        352
+      ],
+      "id": "6b9c20f8-129e-4dc8-a837-6bdf508c6adf",
+      "name": "Generate LinkedIn Message",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "=0 8,20 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -688,
+        272
+      ],
+      "id": "3b31b5ff-b20b-4bc1-855c-ecd5d8e31ffc",
+      "name": "Schedule Trigger1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Smart Pre-Filter": {
+      "main": [
+        [
+          {
+            "node": "Get Existing URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Score > 70": {
+      "main": [
+        [
+          {
+            "node": "Telegram Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notion Create Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run an Actor and get dataset": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Smart Pre-Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Offres": {
+      "main": [
+        [
+          {
+            "node": "IF Premium Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Run an Actor and get dataset1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run an Actor and get dataset2": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Run an Actor and get dataset3": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Get Existing URLs": {
+      "main": [
+        [
+          {
+            "node": "Filter Doublons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Doublons": {
+      "main": [
+        [
+          {
+            "node": "IF Has New Offers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Has New Offers": {
+      "main": [
+        [
+          {
+            "node": "Score Offres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Premium Alert": {
+      "main": [
+        [
+          {
+            "node": "Generate LinkedIn Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF Score > 70",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Notion Create Page1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram Notification1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate LinkedIn Message": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Run an Actor and get dataset3",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Run an Actor and get dataset2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Run an Actor and get dataset1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Run an Actor and get dataset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {}
+}
